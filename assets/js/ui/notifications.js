@@ -49,7 +49,7 @@
       const section=document.createElement('section');section.id='notificationsView';section.className='view';section.innerHTML=`
         <div class="panel notifications-page-shell">
           <div class="notifications-page-hero">
-            <div class="notifications-page-icon">${notificationSvg('updated')}</div>
+            <div class="notifications-page-icon">${notificationSvg('bell')}</div>
             <div><h2>Notifications</h2><p>Updates that need your attention across tickets assigned or linked to you.</p></div>
             <button class="btn" id="notificationPageMarkAll" type="button">✓ Mark all as read</button>
           </div>
