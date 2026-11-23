@@ -603,7 +603,7 @@
 
     const bindSubtaskRow=row=>{const remove=$('.subtask-remove',row);remove.addEventListener('click',()=>{const rows=$$('.subtask-row',$('#subtaskRows'));if(rows.length===1){$('.subtask-text',row).value='';$('.subtask-done',row).checked=false;}else row.remove();});};
     $$('.subtask-row',$('#subtaskRows')).forEach(bindSubtaskRow);
-    $('#addSubtaskRow').addEventListener('click',()=>{const row=document.createElement('div');row.className='subtask-row';row.innerHTML='<input class="subtask-done" type="checkbox" /><input class="subtask-text" type="text" placeholder="Checklist item" /><button class="subtask-remove" type="button">×</button>';$('#subtaskRows').appendChild(row);bindSubtaskRow(row);$('.subtask-text',row).focus();});
+    $('#addSubtaskRow').addEventListener('click',()=>{const row=document.createElement('div');row.className='subtask-row';row.dataset.subtaskId='st'+Date.now()+Math.random().toString(36).slice(2,7);row.innerHTML='<input class="subtask-done" type="checkbox" /><input class="subtask-text" type="text" placeholder="Checklist item" /><button class="subtask-remove" type="button">×</button>';$('#subtaskRows').appendChild(row);bindSubtaskRow(row);$('.subtask-text',row).focus();});
 
     const bindLinkRow = row => {
       const open=$(".link-open",row);
@@ -808,7 +808,7 @@
         risk:$("#ticketRisk").value,
         blockerNote:$("#ticketBlockerNote").value.trim(),
         dependencies:$$('input[name="dependencyChoice"]:checked').map(o=>o.value),
-        subtasks:$$('.subtask-row',$('#subtaskRows')).map((row,i)=>({id:(draft.subtasks?.[i]?.id)||('st'+Date.now()+i),text:$('.subtask-text',row).value.trim(),done:$('.subtask-done',row).checked})).filter(x=>x.text),
+        subtasks:$$('.subtask-row',$('#subtaskRows')).map(row=>{const id=String(row.dataset.subtaskId||'').trim()||('st'+Date.now()+Math.random().toString(36).slice(2,7));row.dataset.subtaskId=id;return {id,text:$('.subtask-text',row).value.trim(),done:$('.subtask-done',row).checked};}).filter(x=>x.text),
         autoProgress:$("#autoProgress").checked,
         progress:normalizeProgress($("#ticketProgress").value),
         labels:$("#ticketLabels").value.split(",").map(x=>x.trim()).filter(Boolean),

@@ -690,7 +690,7 @@
 
   function subtaskRowsHtml(subtasks){
     const list=(subtasks&&subtasks.length)?subtasks:[{id:'',text:'',done:false}];
-    return list.map(s=>`<div class="subtask-row"><input class="subtask-done" type="checkbox" ${s.done?'checked':''} /><input class="subtask-text" type="text" value="${esc(s.text||'')}" placeholder="Checklist item" /><button class="subtask-remove" type="button">×</button></div>`).join('');
+    return list.map(s=>`<div class="subtask-row" data-subtask-id="${esc(s.id||'')}"><input class="subtask-done" type="checkbox" ${s.done?'checked':''} /><input class="subtask-text" type="text" value="${esc(s.text||'')}" placeholder="Checklist item" /><button class="subtask-remove" type="button">×</button></div>`).join('');
   }
 
   function calcSubtaskProgress(subtasks){const list=(subtasks||[]).filter(s=>String(s.text||'').trim());return list.length?Math.round(list.filter(s=>s.done).length/list.length*100):0;}

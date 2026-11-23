@@ -475,7 +475,7 @@
       b.forEach((_,id)=>{if(!a.has(id))ops.push({type:`${kind}.delete`,id});});
     }
     diffChildren('comment','comments',(t,c,i)=>`${t.id}__${c.id||spHash(JSON.stringify(c)+i)}`,(t,c)=>({ticketId:t.id,comment:c}));
-    diffChildren('checklist','subtasks',(t,s,i)=>`${t.id}__${s.id||spHash(JSON.stringify(s)+i)}`,(t,s)=>({ticketId:t.id,item:s}));
+    diffChildren('checklist','subtasks',(t,s,i)=>String(s?.id||spHash(`${t.id}|${JSON.stringify(s)}|${i}`)),(t,s)=>({ticketId:t.id,item:s}));
     diffChildren('doclink','links',(t,l,i)=>linkKey(t.id,l,i),(t,l)=>({ticketId:t.id,link:l}));
     diffChildren('dependency','dependencies',(t,d)=>`${t.id}__${d}`,(t,d)=>({ticketId:t.id,dependsOn:d}));
 
@@ -690,13 +690,10 @@
     [document.getElementById("addStatus"),document.getElementById("addWorkflowStep"),document.getElementById("settingsBackupShortcut"),document.getElementById("createBackupNow")].forEach(el=>{if(el)el.style.display=isAdmin?"inline-flex":"none";});
     const settingsView=document.getElementById("settingsView");if(settingsView)settingsView.classList.toggle("is-non-admin",!isAdmin);
     const localDataCard=document.querySelector("#settingsView .local-settings");if(localDataCard)localDataCard.style.display=isAdmin?"":"none";
-    const workspaceCard=document.querySelector("#settingsView .workspace-identity-settings");if(workspaceCard)workspaceCard.style.display=isAdmin?"":"none";
-    const adminDivider=document.querySelector("#settingsView .settings-admin-divider");if(adminDivider)adminDivider.style.display=isAdmin?"flex":"none";
+    const workspaceCard=document.querySelector("#settingsView .workspace-identity-settings");if(workspaceCard)workspaceCard.style.display=isAdmin?"":"none";const d1BackupCard=document.querySelector("#settingsView .d1-backup-settings");if(d1BackupCard)d1BackupCard.style.display=isAdmin?"":"none";
     const workspaceFields=[document.getElementById("workspaceDisplayName"),document.getElementById("workspaceTicketPrefix"),document.getElementById("workspaceFallbackPoll")];workspaceFields.forEach(el=>{if(el)el.disabled=!isAdmin;});
-    document.querySelectorAll("#settingsView [data-wip-status]").forEach(el=>{el.disabled=!isAdmin;});
-    const releaseCreate=document.querySelector("#settingsView .release-create-box");if(releaseCreate)releaseCreate.style.display=isAdmin?"":"none";
-    document.querySelectorAll("#settingsView .release-card-actions").forEach(el=>{el.style.display=isAdmin?"":"none";});
     const workspaceSave=document.getElementById("saveWorkspaceIdentity");if(workspaceSave)workspaceSave.style.display=isAdmin?"inline-flex":"none";
+    const workspaceReadOnly=document.getElementById("workspaceIdentityReadOnly");if(workspaceReadOnly)workspaceReadOnly.classList.toggle("hidden",isAdmin);
     applyWorkspaceIdentity();
     const nameInput=document.getElementById("newStatusName");if(nameInput)nameInput.disabled=!isAdmin;
   }
@@ -819,7 +816,7 @@
     document.getElementById("cloudTestConnection")?.addEventListener("click",runCloudSyncCheck);
     document.getElementById("cloudLogout")?.addEventListener("click",cloudLogout);
     document.getElementById("cloudManageUsers")?.addEventListener("click",openCloudUsersModal);
-    document.getElementById("changeOwnPassword")?.addEventListener("click",openChangePasswordModal);
+    document.getElementById("changeOwnPassword")?.addEventListener("click",openChangePasswordModal);document.getElementById("backupD1ToSheetsNow")?.addEventListener("click",backupD1ToSheetsNow);
     const profileBtn=document.getElementById("viewAsAvatarBtn");profileBtn?.addEventListener("click",openPersonalProfileModal);profileBtn?.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openPersonalProfileModal();}});
   }
 
@@ -846,15 +843,8 @@
   }
   async function createWorkspaceBackup(label='Manual backup'){
     if(cloudUser?.role!=="admin"){toast('Administrator access required');return null;}
-    const status=document.getElementById('backupStatus');
-    try{setSyncStatus('saving','Backup · creating…');if(status)status.textContent='Creating a protected restore point…';const data=await cloudRequest('/admin/backups',{method:'POST',body:{label}});serverBackups=Array.isArray(data.backups)?data.backups:serverBackups;if(!Array.isArray(data.backups))await loadBackups({quiet:true});renderBackups();renderSettingsSummary();if(status)status.textContent=data.secondaryCopyOk===false?'Restore point created. The secondary recovery copy could not be refreshed this time.':'Backup created successfully and recovery protection refreshed.';setSyncStatus('connected','Sync · connected');toast('Workspace backup created');return data.backup||null;}
-    catch(err){tfLogError('Creating workspace backup failed',err);if(status)status.textContent=err.message||'Backup failed';setSyncStatus('error','Backup · failed',err.message);toast('Backup could not be created');return null;}
-  }
-  async function deleteWorkspaceBackup(id){
-    if(cloudUser?.role!=="admin")throw new Error('Administrator access required');
-    const data=await cloudRequest(`/admin/backups/${encodeURIComponent(id)}`,{method:'DELETE'});
-    serverBackups=Array.isArray(data.backups)?data.backups:serverBackups.filter(b=>String(b.id)!==String(id));
-    renderBackups();renderSettingsSummary();return data;
+    try{setSyncStatus('saving','Backup · creating…');const data=await cloudRequest('/admin/backups',{method:'POST',body:{label}});serverBackups=Array.isArray(data.backups)?data.backups:serverBackups;renderBackups();renderSettingsSummary();setSyncStatus('connected','Sync · connected');toast('Workspace backup created');return data.backup||null;}
+    catch(err){tfLogError('Creating workspace backup failed',err);setSyncStatus('error','Backup · failed',err.message);toast('Backup could not be created');return null;}
   }
   async function restoreWorkspaceBackup(id){
     if(cloudUser?.role!=="admin")throw new Error('Administrator access required');
