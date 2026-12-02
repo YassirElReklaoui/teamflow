@@ -580,7 +580,36 @@
     $$('[data-remove-doc-index]').forEach(btn=>btn.addEventListener('click',async()=>{const idx=Number(btn.dataset.removeDocIndex);const link=(t.links||[])[idx];if(!link)return;const ok=await confirmAction({title:'Remove this attachment?',message:'The ticket reference will be removed.',subject:link.title||link.url,confirmLabel:'Remove',icon:'×'});if(!ok)return;t.links.splice(idx,1);t.history=t.history||[];t.history.unshift(`Attachment removed: ${link.title||link.url}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'attachments'});}));
     $('#detailAddAttachment')?.addEventListener('click',()=>{const title=$('#detailAttachmentTitle').value.trim();const raw=$('#detailAttachmentUrl').value.trim();const chapter=$('#detailAttachmentChapter').value.trim();if(!raw){$('#detailAttachmentUrl').focus();return;}const url=safeHttpUrl(raw);if(!url){toast('Please enter a valid attachment URL');$('#detailAttachmentUrl').focus();return;}t.links=t.links||[];t.links.push({title:title||'Documentation',url,chapter});t.history=t.history||[];t.history.unshift(`Attachment added: ${title||url}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'attachments'});});
     attachMentionAutocomplete($("#detailCommentText"));
-    $("#detailSendComment").addEventListener("click",()=>{const text=$("#detailCommentText").value.trim();if(!text)return;t.comments=t.comments||[];const comment={id:"c"+Date.now()+Math.random().toString(36).slice(2,5),by:state.currentMember||"Team member",at:nowLabel(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),text,reactions:{}};t.comments.push(comment);queueCommentUpsert(t.id,comment);t.history=t.history||[];t.history.unshift("Comment added");logActivity('comment',t,`Commented: ${text.slice(0,80)}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'comments'});});
+    $("#detailSendComment").addEventListener("click",()=>{
+      const input=$("#detailCommentText");
+      const text=input?.value.trim()||"";
+      if(!text)return;
+      t.comments=t.comments||[];
+      const comment={id:"c"+Date.now()+Math.random().toString(36).slice(2,5),by:state.currentMember||"Team member",at:nowLabel(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),text,reactions:{}};
+      t.comments.push(comment);
+      queueCommentUpsert(t.id,comment);
+      t.history=t.history||[];
+      t.history.unshift("Comment added");
+      logActivity('comment',t,`Commented: ${text.slice(0,80)}`);
+
+      // Update the currently open modal immediately instead of waiting for a
+      // close/reopen or a cloud refresh. A full re-render follows on the next
+      // frame so newly inserted comment actions are rebound as well.
+      const list=$('.detail-comments-list');
+      if(list){
+        list.innerHTML=(t.comments||[]).map(c=>commentHtml(c,t)).join("");
+        list.scrollTop=list.scrollHeight;
+      }
+      const toolbarCount=$('.detail-comments-section .detail-tab-count');
+      if(toolbarCount)toolbarCount.textContent=`${t.comments.length} ${t.comments.length===1?"comment":"comments"}`;
+      const tabLabel=$('.detail-tab[data-detail-nav="comments"] span');
+      if(tabLabel)tabLabel.textContent=`Comments (${t.comments.length})`;
+      if(input)input.value="";
+
+      saveState();
+      refreshDataViews();
+      requestAnimationFrame(()=>openTicketDetails(ticketId,{preserveStack:true,activeTab:'comments'}));
+    });
     $("#detailCommentText")?.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$("#detailSendComment")?.click();}});
   }
 
