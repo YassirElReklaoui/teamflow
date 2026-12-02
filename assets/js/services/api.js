@@ -456,6 +456,15 @@
     keys.forEach(k=>{if(blocked.includes(k))return;if(!jsonEqual(before?.[k],after?.[k]))out[k]=after?.[k]});return out;
   }
   function linkKey(ticketId,link,index){return `${ticketId}__${link?.id||spHash(`${link?.url||''}|${link?.title||''}|${index}`)}`;}
+  const pendingCommentMutations=new Map();
+  function queueCommentUpsert(ticketId,comment){
+    const id=String(comment?.id||'').trim();if(!id)return;
+    pendingCommentMutations.set(id,{type:'comment.upsert',id,value:{ticketId:String(ticketId||''),comment:clone(comment)}});
+  }
+  function queueCommentDelete(commentId){
+    const id=String(commentId||'').trim();if(!id)return;
+    pendingCommentMutations.set(id,{type:'comment.delete',id});
+  }
   function buildMinimalMutations(before,after){
     const ops=[];
     before=before||{};after=after||{};
@@ -475,6 +484,10 @@
       b.forEach((_,id)=>{if(!a.has(id))ops.push({type:`${kind}.delete`,id});});
     }
     diffChildren('comment','comments',(t,c,i)=>String(c?.id||spHash(`${t.id}|${JSON.stringify(c)}|${i}`)),(t,c)=>({ticketId:t.id,comment:c}));
+    for(const forced of pendingCommentMutations.values()){
+      for(let i=ops.length-1;i>=0;i--){if((ops[i].type==='comment.upsert'||ops[i].type==='comment.delete')&&String(ops[i].id)===String(forced.id))ops.splice(i,1);}
+      ops.push(clone(forced));
+    }
     diffChildren('checklist','subtasks',(t,s,i)=>String(s?.id||spHash(`${t.id}|${JSON.stringify(s)}|${i}`)),(t,s)=>({ticketId:t.id,item:s}));
     diffChildren('doclink','links',(t,l,i)=>linkKey(t.id,l,i),(t,l)=>({ticketId:t.id,link:l}));
     diffChildren('dependency','dependencies',(t,d)=>`${t.id}__${d}`,(t,d)=>({ticketId:t.id,dependsOn:d}));
@@ -559,6 +572,11 @@
       const result=await cloudRequest('/mutations',{method:'POST',body:{operations}});
       cloudVersion=Number(result.version||cloudVersion);cloudLastStamp=result.updatedAt||new Date().toISOString();cloudLastError='';
       cloudBaselineState=snapshot;
+      for(const sent of operations){
+        if(sent.type!=='comment.upsert'&&sent.type!=='comment.delete')continue;
+        const current=pendingCommentMutations.get(String(sent.id));
+        if(current&&jsonEqual(current,sent))pendingCommentMutations.delete(String(sent.id));
+      }
       setSyncStatus('saved','Sync · saved',`Version ${cloudVersion} · ${operations.length} change${operations.length===1?'':'s'}`);
       setTimeout(()=>{if(!deltaSaving)setSyncStatus('connected','Sync · connected');},900);
       return true;

@@ -564,13 +564,13 @@
     $$('[data-comment-like]').forEach(btn=>btn.addEventListener('click',()=>{
       const c=(t.comments||[]).find(x=>x.id===btn.dataset.commentLike);if(!c)return;c.reactions=c.reactions||{};c.reactions.like=Array.isArray(c.reactions.like)?c.reactions.like:[];
       if(c.reactions.like.includes(state.currentMember))c.reactions.like=c.reactions.like.filter(x=>x!==state.currentMember);else c.reactions.like.push(state.currentMember);
-      saveState();openTicketDetails(t.id,{preserveStack:true,activeTab:'comments'});
+      queueCommentUpsert(t.id,c);saveState();openTicketDetails(t.id,{preserveStack:true,activeTab:'comments'});
     }));
     $$('[data-comment-edit]').forEach(btn=>btn.addEventListener('click',()=>openCommentEditModal(t.id,btn.dataset.commentEdit)));
     $$('[data-comment-delete]').forEach(btn=>btn.addEventListener('click',async()=>{
       const c=(t.comments||[]).find(x=>x.id===btn.dataset.commentDelete);if(!c)return;
       const ok=await confirmAction({title:'Delete this comment?',message:'The comment will be removed from this ticket.',subject:c.text.slice(0,100),confirmLabel:'Delete comment',icon:'×'});if(!ok)return;
-      t.comments=t.comments.filter(x=>x.id!==c.id);logActivity('comment',t,'Deleted a comment');saveState();openTicketDetails(t.id,{preserveStack:true,activeTab:'comments'});
+      t.comments=t.comments.filter(x=>x.id!==c.id);queueCommentDelete(c.id);logActivity('comment',t,'Deleted a comment');saveState();openTicketDetails(t.id,{preserveStack:true,activeTab:'comments'});
     }));
     $$('[data-comment-ticket]').forEach(ref=>ref.addEventListener('click',()=>{
       const match=state.tickets.find(x=>x.id.toLowerCase()===ref.dataset.commentTicket.toLowerCase());if(match){ticketDetailStack.push(t.id);openTicketDetails(match.id,{preserveStack:true});}
@@ -580,7 +580,7 @@
     $$('[data-remove-doc-index]').forEach(btn=>btn.addEventListener('click',async()=>{const idx=Number(btn.dataset.removeDocIndex);const link=(t.links||[])[idx];if(!link)return;const ok=await confirmAction({title:'Remove this attachment?',message:'The ticket reference will be removed.',subject:link.title||link.url,confirmLabel:'Remove',icon:'×'});if(!ok)return;t.links.splice(idx,1);t.history=t.history||[];t.history.unshift(`Attachment removed: ${link.title||link.url}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'attachments'});}));
     $('#detailAddAttachment')?.addEventListener('click',()=>{const title=$('#detailAttachmentTitle').value.trim();const raw=$('#detailAttachmentUrl').value.trim();const chapter=$('#detailAttachmentChapter').value.trim();if(!raw){$('#detailAttachmentUrl').focus();return;}const url=safeHttpUrl(raw);if(!url){toast('Please enter a valid attachment URL');$('#detailAttachmentUrl').focus();return;}t.links=t.links||[];t.links.push({title:title||'Documentation',url,chapter});t.history=t.history||[];t.history.unshift(`Attachment added: ${title||url}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'attachments'});});
     attachMentionAutocomplete($("#detailCommentText"));
-    $("#detailSendComment").addEventListener("click",()=>{const text=$("#detailCommentText").value.trim();if(!text)return;t.comments=t.comments||[];t.comments.push({id:"c"+Date.now()+Math.random().toString(36).slice(2,5),by:state.currentMember||"Team member",at:nowLabel(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),text,reactions:{}});t.history=t.history||[];t.history.unshift("Comment added");logActivity('comment',t,`Commented: ${text.slice(0,80)}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'comments'});});
+    $("#detailSendComment").addEventListener("click",()=>{const text=$("#detailCommentText").value.trim();if(!text)return;t.comments=t.comments||[];const comment={id:"c"+Date.now()+Math.random().toString(36).slice(2,5),by:state.currentMember||"Team member",at:nowLabel(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),text,reactions:{}};t.comments.push(comment);queueCommentUpsert(t.id,comment);t.history=t.history||[];t.history.unshift("Comment added");logActivity('comment',t,`Commented: ${text.slice(0,80)}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'comments'});});
     $("#detailCommentText")?.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$("#detailSendComment")?.click();}});
   }
 
@@ -890,6 +890,10 @@
       if(updated.autoProgress) updated.progress=calcSubtaskProgress(updated.subtasks);
       if(existing){
         const original = state.tickets.find(t=>t.id===ticketId);
+        const beforeComments=new Map((original.comments||[]).map(c=>[String(c.id||''),c]));
+        const afterComments=new Map((updated.comments||[]).map(c=>[String(c.id||''),c]));
+        afterComments.forEach((c,id)=>{if(id&&(!beforeComments.has(id)||!jsonEqual(beforeComments.get(id),c)))queueCommentUpsert(ticketId,c);});
+        beforeComments.forEach((_,id)=>{if(id&&!afterComments.has(id))queueCommentDelete(id);});
         const oldStatus = original.status;
         Object.assign(original,updated);
         original.history = original.history || [];
