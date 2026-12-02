@@ -474,7 +474,7 @@
       a.forEach((v,id)=>{if(!b.has(id)||!jsonEqual(b.get(id),v))ops.push({type:`${kind}.upsert`,id,value:v});});
       b.forEach((_,id)=>{if(!a.has(id))ops.push({type:`${kind}.delete`,id});});
     }
-    diffChildren('comment','comments',(t,c,i)=>`${t.id}__${c.id||spHash(JSON.stringify(c)+i)}`,(t,c)=>({ticketId:t.id,comment:c}));
+    diffChildren('comment','comments',(t,c,i)=>String(c?.id||spHash(`${t.id}|${JSON.stringify(c)}|${i}`)),(t,c)=>({ticketId:t.id,comment:c}));
     diffChildren('checklist','subtasks',(t,s,i)=>String(s?.id||spHash(`${t.id}|${JSON.stringify(s)}|${i}`)),(t,s)=>({ticketId:t.id,item:s}));
     diffChildren('doclink','links',(t,l,i)=>linkKey(t.id,l,i),(t,l)=>({ticketId:t.id,link:l}));
     diffChildren('dependency','dependencies',(t,d)=>`${t.id}__${d}`,(t,d)=>({ticketId:t.id,dependsOn:d}));

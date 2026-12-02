@@ -1,6 +1,72 @@
 "use strict";
 
 // TeamFlow modular build — generated from the verified granular API runtime.
+
+  function richTextToolbar(targetId,compact=false){
+    return `<div class="tf-text-formatbar ${compact?'compact':''}" data-format-for="${esc(targetId)}">
+      <button type="button" data-rich-action="bold" title="Bold"><b>B</b></button>
+      <button type="button" data-rich-action="italic" title="Italic"><i>I</i></button>
+      <button type="button" data-rich-action="inline-code" title="Inline code"><span>&lt;/&gt;</span></button>
+      <button type="button" data-rich-action="code-block" title="Code block"><span>{ }</span></button>
+      <button type="button" data-rich-action="bullet" title="Bulleted list"><span>• List</span></button>
+    </div>`;
+  }
+
+  function replaceTextareaSelection(textarea,replacer){
+    if(!textarea)return;
+    const start=textarea.selectionStart??textarea.value.length,end=textarea.selectionEnd??start;
+    const selected=textarea.value.slice(start,end);
+    const result=replacer(selected,start,end);
+    textarea.setRangeText(result.text,start,end,'end');
+    const selStart=start+(result.selectionStart??result.text.length);
+    const selEnd=start+(result.selectionEnd??result.text.length);
+    textarea.setSelectionRange(selStart,selEnd);
+    textarea.dispatchEvent(new Event('input',{bubbles:true}));
+    textarea.focus();
+  }
+
+  function applyRichTextAction(textarea,action){
+    replaceTextareaSelection(textarea,selected=>{
+      if(action==='bold'){const body=selected||'bold text';return {text:`**${body}**`,selectionStart:2,selectionEnd:2+body.length};}
+      if(action==='italic'){const body=selected||'italic text';return {text:`*${body}*`,selectionStart:1,selectionEnd:1+body.length};}
+      if(action==='inline-code'){const body=selected||'code';return {text:'`'+body+'`',selectionStart:1,selectionEnd:1+body.length};}
+      if(action==='code-block'){const body=selected||'paste code here';return {text:'\n```\n'+body+'\n```\n',selectionStart:5,selectionEnd:5+body.length};}
+      if(action==='bullet'){const body=(selected||'list item').split('\n').map(line=>`- ${line.replace(/^\s*[-•]\s*/, '')}`).join('\n');return {text:body,selectionStart:0,selectionEnd:body.length};}
+      return {text:selected};
+    });
+  }
+
+  function looksLikeCodePaste(text){
+    const value=String(text||'');
+    if(!value.includes('\n'))return false;
+    let score=0;
+    if(/[{};]/.test(value))score++;
+    if(/=>|\b(?:const|let|var|function|class|import|export|SELECT|INSERT|UPDATE|DELETE|CREATE|curl|GET|POST|PUT|PATCH)\b/i.test(value))score++;
+    if(/^\s{2,}\S/m.test(value))score++;
+    if(/<\/?[A-Za-z][^>]*>/.test(value))score++;
+    if(/(?:^|\n)[A-Za-z_$][\w$]*\s*[=:]\s*[^\n]+/.test(value))score++;
+    return score>=2;
+  }
+
+  function bindRichTextInput(textarea){
+    if(!textarea||textarea.dataset.richBound)return;
+    textarea.dataset.richBound='1';
+    textarea.addEventListener('paste',e=>{
+      const text=e.clipboardData?.getData('text/plain')||'';
+      if(!looksLikeCodePaste(text))return;
+      e.preventDefault();
+      replaceTextareaSelection(textarea,()=>({text:'\n```\n'+text.replace(/^\n|\n$/g,'')+'\n```\n'}));
+    });
+  }
+
+  function bindRichTextTools(scope=document){
+    $$('.tf-text-formatbar',scope).forEach(bar=>{
+      if(bar.dataset.bound)return;bar.dataset.bound='1';
+      const textarea=document.getElementById(bar.dataset.formatFor||'');
+      bindRichTextInput(textarea);
+      $$('[data-rich-action]',bar).forEach(btn=>btn.addEventListener('click',()=>applyRichTextAction(textarea,btn.dataset.richAction)));
+    });
+  }
   function openRemoveWorkflowModal(index){
     if(cloudUser?.role!=="admin"){toast("Administrator access required");return;}
     const workflow=state.statuses[index];
@@ -191,7 +257,7 @@
             </div>
             <div class="field editor-field">
               <label>${editorIcon('file')}<span>Description</span></label>
-              <textarea id="ticketDescription" placeholder="Add details, context, acceptance notes...">${esc(ticket.description||"")}</textarea>
+              ${richTextToolbar("ticketDescription")}<textarea id="ticketDescription" class="tf-rich-textarea" placeholder="Add details, context, acceptance notes...">${esc(ticket.description||"")}</textarea>
             </div>
           </section>
 
@@ -262,7 +328,7 @@
 
 
   function editorDraftCommentHtml(c){
-    return `<div class="editor-comment-card" data-comment-id="${esc(c.id||'')}"><span class="comment-avatar" style="--comment-color:${memberColor(c.by)}">${esc(initials(c.by))}</span><div class="editor-comment-content"><div class="comment-head"><strong>${esc(c.by)}</strong><small>${esc(c.at)}</small></div><p class="comment-body">${formatCommentText(c.text)}</p></div></div>`;
+    return `<div class="editor-comment-card" data-comment-id="${esc(c.id||'')}"><span class="comment-avatar" style="--comment-color:${memberColor(c.by)}">${esc(initials(c.by))}</span><div class="editor-comment-content"><div class="comment-head"><strong>${esc(c.by)}</strong><small>${esc(c.at||(c.createdAt?new Date(c.createdAt).toLocaleString('en-GB'):''))}</small></div><div class="comment-body tf-rich-rendered">${formatCommentText(c.text)}</div></div></div>`;
   }
 
   function openTicketModal(ticketId=null,presetStatus="To be started"){
@@ -369,7 +435,7 @@
             <div class="detail-main" id="detailMainColumn">
               <section class="detail-section" id="detailDescriptionSection">
                 <button class="detail-section-head" data-detail-collapse type="button"><span class="detail-section-icon">${dIcons.description}</span><h3>Description</h3><span class="detail-chevron">${dIcons.chevron}</span></button>
-                <div class="detail-section-content"><div class="detail-description">${esc(t.description||"No description provided.").replace(/\n/g,"<br>")}</div></div>
+                <div class="detail-section-content"><div class="detail-description tf-rich-rendered">${t.description?formatRichText(t.description):'<span class="muted">No description provided.</span>'}</div></div>
               </section>
 
               <section class="detail-section" id="detailChecklistSection">
@@ -397,7 +463,7 @@
 
               <section class="detail-section detail-comments-section detail-flat-tab-section detail-conversation-view" id="detailCommentsSection">
                 <div class="detail-tab-toolbar"><span class="detail-tab-count">${(t.comments||[]).length} ${(t.comments||[]).length===1?"comment":"comments"}</span><span class="detail-tab-hint">Oldest at the top · newest at the bottom</span></div>
-                <div class="detail-section-content detail-flat-content detail-comments-content"><div class="comments detail-comments-list">${(t.comments||[]).length?(t.comments||[]).map(c=>commentHtml(c,t)).join(""):'<div class="detail-empty-state-wide"><div class="detail-empty-state-icon">💬</div><strong>No comments yet</strong><span>Start the conversation below.</span></div>'}</div><div class="detail-comment-compose" style="--member-color:${memberColor(state.currentMember)}"><span class="compose-avatar">${initials(state.currentMember)}</span><textarea id="detailCommentText" rows="1" placeholder="Write a comment… Use @ to mention someone"></textarea><button id="detailSendComment" class="detail-send" type="button" aria-label="Send comment">${dIcons.send}</button></div></div>
+                <div class="detail-section-content detail-flat-content detail-comments-content"><div class="comments detail-comments-list">${(t.comments||[]).length?(t.comments||[]).map(c=>commentHtml(c,t)).join(""):'<div class="detail-empty-state-wide"><div class="detail-empty-state-icon">💬</div><strong>No comments yet</strong><span>Start the conversation below.</span></div>'}</div><div class="detail-comment-compose-wrap">${richTextToolbar("detailCommentText",true)}<div class="detail-comment-compose" style="--member-color:${memberColor(state.currentMember)}"><span class="compose-avatar">${initials(state.currentMember)}</span><textarea id="detailCommentText" class="tf-rich-textarea" rows="2" placeholder="Write a comment… Use @ to mention someone"></textarea><button id="detailSendComment" class="detail-send" type="button" aria-label="Send comment">${dIcons.send}</button></div></div></div>
               </section>
 
               <section class="detail-section detail-flat-tab-section detail-history-view" id="detailHistorySection">
@@ -442,6 +508,7 @@
           <div class="modal-actions detail-actions"><button id="detailDelete" class="btn danger detail-footer-btn" type="button">${dIcons.delete}<span>Delete</span></button><button id="detailFavorite" class="btn detail-footer-btn" type="button">${dIcons.favorite}<span>${isFavorite(t.id)?'Favorite':'Favorite'}</span></button><button id="detailDuplicate" class="btn detail-footer-btn" type="button">${dIcons.duplicate}<span>Duplicate</span></button><button id="detailArchive" class="btn detail-footer-btn archive-ticket-btn" type="button"><span>${t.archived?'↶':'▣'}</span><span>${t.archived?'Restore':'Archive'}</span></button><div class="spacer"></div><button id="detailCloseBtn" class="btn" type="button">Close</button><button id="detailEdit" class="btn primary detail-footer-btn" type="button">${dIcons.edit}<span>Edit Ticket</span></button></div>
         </div>
       </div>`;
+    bindRichTextTools($("#modalRoot"));
     const close=()=>{ticketDetailStack=[];$("#modalRoot").innerHTML="";};
     $("#closeModal").addEventListener("click",()=>close(false));
     $("#detailCloseBtn").addEventListener("click",close);
@@ -513,7 +580,7 @@
     $$('[data-remove-doc-index]').forEach(btn=>btn.addEventListener('click',async()=>{const idx=Number(btn.dataset.removeDocIndex);const link=(t.links||[])[idx];if(!link)return;const ok=await confirmAction({title:'Remove this attachment?',message:'The ticket reference will be removed.',subject:link.title||link.url,confirmLabel:'Remove',icon:'×'});if(!ok)return;t.links.splice(idx,1);t.history=t.history||[];t.history.unshift(`Attachment removed: ${link.title||link.url}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'attachments'});}));
     $('#detailAddAttachment')?.addEventListener('click',()=>{const title=$('#detailAttachmentTitle').value.trim();const raw=$('#detailAttachmentUrl').value.trim();const chapter=$('#detailAttachmentChapter').value.trim();if(!raw){$('#detailAttachmentUrl').focus();return;}const url=safeHttpUrl(raw);if(!url){toast('Please enter a valid attachment URL');$('#detailAttachmentUrl').focus();return;}t.links=t.links||[];t.links.push({title:title||'Documentation',url,chapter});t.history=t.history||[];t.history.unshift(`Attachment added: ${title||url}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'attachments'});});
     attachMentionAutocomplete($("#detailCommentText"));
-    $("#detailSendComment").addEventListener("click",()=>{const text=$("#detailCommentText").value.trim();if(!text)return;t.comments=t.comments||[];t.comments.push({id:"c"+Date.now()+Math.random().toString(36).slice(2,5),by:state.currentMember||"Team member",at:nowLabel(),text,reactions:{}});t.history=t.history||[];t.history.unshift("Comment added");logActivity('comment',t,`Commented: ${text.slice(0,80)}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'comments'});});
+    $("#detailSendComment").addEventListener("click",()=>{const text=$("#detailCommentText").value.trim();if(!text)return;t.comments=t.comments||[];t.comments.push({id:"c"+Date.now()+Math.random().toString(36).slice(2,5),by:state.currentMember||"Team member",at:nowLabel(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),text,reactions:{}});t.history=t.history||[];t.history.unshift("Comment added");logActivity('comment',t,`Commented: ${text.slice(0,80)}`);saveState();refreshDataViews();openTicketDetails(ticketId,{preserveStack:true,activeTab:'comments'});});
     $("#detailCommentText")?.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$("#detailSendComment")?.click();}});
   }
 
@@ -549,10 +616,13 @@
                 <div class="comments editor-comments-list">
                   ${(draft.comments||[]).length ? draft.comments.map(editorDraftCommentHtml).join("") : '<div class="detail-empty editor-comments-empty">No comments yet</div>'}
                 </div>
-                <div class="editor-comment-compose" style="--member-color:${memberColor(state.currentMember)}">
-                  <span class="compose-avatar">${initials(state.currentMember)}</span>
-                  <textarea id="commentText" rows="1" placeholder="Write a comment… Use @ to mention someone"></textarea>
-                  <button id="sendComment" class="editor-comment-send" type="button" aria-label="Add comment to draft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 4 16 8-16 8 3-8-3-8Z"/><path d="M7 12h13"/></svg></button>
+                <div class="editor-comment-compose-wrap">
+                  ${richTextToolbar("commentText",true)}
+                  <div class="editor-comment-compose" style="--member-color:${memberColor(state.currentMember)}">
+                    <span class="compose-avatar">${initials(state.currentMember)}</span>
+                    <textarea id="commentText" class="tf-rich-textarea" rows="2" placeholder="Write a comment… Use @ to mention someone"></textarea>
+                    <button id="sendComment" class="editor-comment-send" type="button" aria-label="Add comment to draft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 4 16 8-16 8 3-8-3-8Z"/><path d="M7 12h13"/></svg></button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -574,6 +644,7 @@
       </div>
     `;
 
+    bindRichTextTools($("#modalRoot"));
     let dependencyOutsideHandler=null;
     let collaboratorOutsideHandler=null;
     let draftSessionClosed=false;
@@ -744,7 +815,7 @@
       const text = $("#commentText").value.trim();
       if(!text) return;
       draft.comments = draft.comments || [];
-      draft.comments.push({id:"c"+Date.now()+Math.random().toString(36).slice(2,5),by:state.currentMember || "Team member",at:nowLabel(),text,reactions:{}});
+      draft.comments.push({id:"c"+Date.now()+Math.random().toString(36).slice(2,5),by:state.currentMember || "Team member",at:nowLabel(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),text,reactions:{}});
       draft.history = draft.history || [];
       draft.history.unshift("Comment added");
       $("#commentText").value="";

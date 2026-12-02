@@ -695,27 +695,64 @@
 
   function calcSubtaskProgress(subtasks){const list=(subtasks||[]).filter(s=>String(s.text||'').trim());return list.length?Math.round(list.filter(s=>s.done).length/list.length*100):0;}
 
-  function formatCommentText(text){
-    let safe=esc(text||'');
-    const names=state.members.map(m=>m.name).sort((a,b)=>b.length-a.length);
-    names.forEach(name=>{const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');safe=safe.replace(new RegExp('@'+escaped,'gi'),m=>`<span class="mention">${m}</span>`);});
-    const ticketIds=(state.tickets||[]).map(t=>String(t.id||"").trim()).filter(Boolean).sort((a,b)=>b.length-a.length);
-    if(ticketIds.length){
-      const pattern=ticketIds.map(id=>id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
-      safe=safe.replace(new RegExp(`(${pattern})`,'g'),'<span class="ticket-ref" data-comment-ticket="$1">$1</span>');
+  function formatRichInline(text,{references=false}={}){
+    const placeholders=[];
+    let source=String(text||"").replace(/`([^`\n]+)`/g,(_,code)=>{const token=`\u0000CODE${placeholders.length}\u0000`;placeholders.push(`<code class="tf-inline-code">${esc(code)}</code>`);return token;});
+    let safe=esc(source);
+    safe=safe.replace(/\*\*([^*\n][\s\S]*?[^*\n]|[^*\n])\*\*/g,'<strong>$1</strong>');
+    safe=safe.replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<em>$2</em>');
+    if(references){
+      const names=state.members.map(m=>m.name).filter(Boolean).sort((a,b)=>b.length-a.length);
+      names.forEach(name=>{const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');safe=safe.replace(new RegExp('@'+escaped,'gi'),m=>`<span class="mention">${m}</span>`);});
+      const ticketIds=(state.tickets||[]).map(t=>String(t.id||"").trim()).filter(Boolean).sort((a,b)=>b.length-a.length);
+      if(ticketIds.length){const pattern=ticketIds.map(id=>id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');safe=safe.replace(new RegExp(`(${pattern})`,'g'),'<span class="ticket-ref" data-comment-ticket="$1">$1</span>');}
     }
-    return safe.replace(/\n/g,'<br>');
+    placeholders.forEach((html,i)=>{safe=safe.replace(`\u0000CODE${i}\u0000`,html);});
+    return safe;
   }
+
+  function formatRichText(text,{references=false}={}){
+    const raw=String(text||"");
+    if(!raw)return '';
+    const out=[];
+    const fence=/```([^\n`]*)\n?([\s\S]*?)```/g;
+    let last=0,match;
+    const pushNormal=chunk=>{
+      if(!chunk)return;
+      const lines=chunk.replace(/^\n|\n$/g,'').split('\n');
+      let list=[];
+      const flushList=()=>{if(list.length){out.push(`<ul class="tf-rich-list">${list.map(x=>`<li>${formatRichInline(x,{references})}</li>`).join('')}</ul>`);list=[];}};
+      for(const line of lines){
+        const bullet=line.match(/^\s*[-•]\s+(.*)$/);
+        if(bullet){list.push(bullet[1]);continue;}
+        flushList();
+        if(!line.trim()){out.push('<div class="tf-rich-spacer"></div>');continue;}
+        out.push(`<div class="tf-rich-line">${formatRichInline(line,{references})}</div>`);
+      }
+      flushList();
+    };
+    while((match=fence.exec(raw))){
+      pushNormal(raw.slice(last,match.index));
+      const lang=String(match[1]||'').trim();
+      const label=lang?`<span class="tf-code-lang">${esc(lang)}</span>`:'';
+      out.push(`<div class="tf-code-wrap">${label}<pre class="tf-code-block"><code>${esc(String(match[2]||'').replace(/^\n|\n$/g,''))}</code></pre></div>`);
+      last=fence.lastIndex;
+    }
+    pushNormal(raw.slice(last));
+    return out.join('');
+  }
+
+  function formatCommentText(text){return formatRichText(text,{references:true});}
 
   function commentHtml(c,ticket){
     const likes=Array.isArray(c.reactions?.like)?c.reactions.like:[];const mine=likes.includes(state.currentMember);const own=c.by===state.currentMember;
-    return `<div class="comment" data-comment-id="${esc(c.id)}"><span class="comment-avatar" style="--comment-color:${memberColor(c.by)}">${initials(c.by)}</span><div class="comment-content"><div class="comment-head"><strong>${esc(c.by)}</strong><small>${esc(c.at)}</small></div><p class="comment-body">${formatCommentText(c.text)}</p><div class="comment-actions"><button type="button" data-comment-like="${esc(c.id)}">${mine?'♥':'♡'} ${likes.length||''}</button>${own?`<button type="button" data-comment-edit="${esc(c.id)}">Edit</button><button type="button" data-comment-delete="${esc(c.id)}">Delete</button>`:''}</div></div></div>`;
+    return `<div class="comment" data-comment-id="${esc(c.id)}"><span class="comment-avatar" style="--comment-color:${memberColor(c.by)}">${initials(c.by)}</span><div class="comment-content"><div class="comment-head"><strong>${esc(c.by)}</strong><small>${esc(c.at||(c.createdAt?new Date(c.createdAt).toLocaleString('en-GB'):''))}</small></div><div class="comment-body tf-rich-rendered">${formatCommentText(c.text)}</div><div class="comment-actions"><button type="button" data-comment-like="${esc(c.id)}">${mine?'♥':'♡'} ${likes.length||''}</button>${own?`<button type="button" data-comment-edit="${esc(c.id)}">Edit</button><button type="button" data-comment-delete="${esc(c.id)}">Delete</button>`:''}</div></div></div>`;
   }
 
   function openCommentEditModal(ticketId,commentId){
     const ticket=state.tickets.find(t=>t.id===ticketId);const c=ticket?.comments?.find(x=>x.id===commentId);if(!c)return;
-    $("#confirmRoot").innerHTML=`<div class="notice-backdrop" role="dialog" aria-modal="true"><div class="notice-dialog"><div class="notice-hero"><div class="notice-icon">✎</div><div><h2>Edit comment</h2><p>Update your comment text.</p></div></div><div class="notice-body"><div class="field"><label>Comment</label><textarea id="editCommentText" style="min-height:120px">${esc(c.text)}</textarea></div></div><div class="notice-actions"><button class="btn" id="editCommentCancel" type="button">Cancel</button><button class="btn primary" id="editCommentSave" type="button">Save</button></div></div></div>`;
-    const close=()=>$("#confirmRoot").innerHTML="";$("#editCommentCancel").onclick=close;attachMentionAutocomplete($("#editCommentText"));$("#editCommentSave").onclick=()=>{const text=$("#editCommentText").value.trim();if(!text)return;c.text=text;c.at=nowLabel()+' · edited';logActivity('comment',ticket,'Edited a comment');saveState();close();openTicketDetails(ticketId,{preserveStack:true,activeTab:'comments'});};
+    $("#confirmRoot").innerHTML=`<div class="notice-backdrop" role="dialog" aria-modal="true"><div class="notice-dialog"><div class="notice-hero"><div class="notice-icon">✎</div><div><h2>Edit comment</h2><p>Update your comment text.</p></div></div><div class="notice-body"><div class="field"><label>Comment</label>${richTextToolbar("editCommentText")}<textarea id="editCommentText" class="tf-rich-textarea" style="min-height:120px">${esc(c.text)}</textarea></div></div><div class="notice-actions"><button class="btn" id="editCommentCancel" type="button">Cancel</button><button class="btn primary" id="editCommentSave" type="button">Save</button></div></div></div>`;
+    const close=()=>$("#confirmRoot").innerHTML="";$("#editCommentCancel").onclick=close;bindRichTextTools($("#confirmRoot"));attachMentionAutocomplete($("#editCommentText"));$("#editCommentSave").onclick=()=>{const text=$("#editCommentText").value.trim();if(!text)return;c.text=text;c.at=nowLabel()+' · edited';c.updatedAt=new Date().toISOString();logActivity('comment',ticket,'Edited a comment');saveState();close();openTicketDetails(ticketId,{preserveStack:true,activeTab:'comments'});};
   }
 
   function openImportDiagnostics(stats){
